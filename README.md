@@ -48,6 +48,7 @@ To add skills to a single repository instead, place them under `.github/skills/`
 | Skill | Description |
 |-------|-------------|
 | [documenter-vitepress](skills/documenter-vitepress/) | Set up and develop Julia documentation sites with DocumenterVitepress.jl |
+| [holy-traits](skills/holy-traits/) | Design and implement the Holy Traits pattern (Tim Holy Trait Trick) in Julia |
 
 ## Contributing
 

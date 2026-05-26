@@ -16,6 +16,15 @@
       "skills": [
         "./skills/documenter-vitepress"
       ]
+    },
+    {
+      "name": "holy-traits",
+      "description": "Design and implement the Holy Traits pattern (Tim Holy Trait Trick) in Julia",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/holy-traits"
+      ]
     }
   ]
 }
