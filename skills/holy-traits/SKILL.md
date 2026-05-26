@@ -21,35 +21,45 @@ Skip traits when a plain abstract supertype already captures the behavior. The p
 
 ```julia
 abstract type LiquidityStyle end
-struct IsLiquid   <: LiquidityStyle end
+struct IsLiquid <: LiquidityStyle end
 struct IsIlliquid <: LiquidityStyle end
 ```
 
 Singleton (zero-field) structs compile away. Dispatching on a trait value has no runtime cost.
 
-### 2. A trait function with a default fallback
+### 2. A trait function with a value forwarder and a default fallback
 
 ```julia
+# Value entry point: forwards an instance to the type-dispatched method.
+LiquidityStyle(x) = LiquidityStyle(typeof(x))
+
 # Default: everything is illiquid unless stated otherwise.
 LiquidityStyle(::Type) = IsIlliquid()
 
 # Opt specific types in.
 LiquidityStyle(::Type{<:Investment}) = IsLiquid()
-LiquidityStyle(::Type{Cash})         = IsLiquid()
+LiquidityStyle(::Type{Cash}) = IsLiquid()
 ```
 
 The default fallback makes the pattern open. New types get a sensible answer by default, and authors opt in by adding one method.
 
-**Dispatch on `Type{T}`, not on instances.** This lets you query the trait without constructing a value (`LiquidityStyle(Cash)` works), matches how `Base` does it (`IteratorSize(typeof(x))`), and matches what callers of the forwarding function will pass.
+**Define the real methods on `Type{T}`; expose a one-line value forwarder.** This matches `Base.IteratorSize` and `Base.IndexStyle`: you can call `LiquidityStyle(my_cash)` or `LiquidityStyle(Cash)`, and you can query the trait inside library code without an instance.
+
+For traits that depend on runtime field contents, add a value method that shadows the default:
+
+```julia
+struct Container; contents; end
+LiquidityStyle(c::Container) = LiquidityStyle(c.contents)
+```
 
 ### 3. A user-facing function that forwards through the trait
 
 ```julia
 # Public entry point: dispatches on the trait value.
-tradable(x) = tradable(LiquidityStyle(typeof(x)), x)
+tradable(x) = tradable(LiquidityStyle(x), x)
 
 # Trait-specific methods.
-tradable(::IsLiquid,   x) = true
+tradable(::IsLiquid, x) = true
 tradable(::IsIlliquid, x) = false
 ```
 
@@ -80,27 +90,28 @@ Read their source if the pattern is not yet familiar.
 ```julia
 # Existing hierarchy (cannot be modified).
 abstract type Asset end
-struct Cash         <: Asset end
-struct Stock        <: Asset end
-struct RealEstate   <: Asset end
+struct Cash <: Asset end
+struct Stock <: Asset end
+struct RealEstate <: Asset end
 
 # Define the trait.
 abstract type LiquidityStyle end
-struct IsLiquid   <: LiquidityStyle end
+struct IsLiquid <: LiquidityStyle end
 struct IsIlliquid <: LiquidityStyle end
 
-LiquidityStyle(::Type)              = IsIlliquid()   # default
-LiquidityStyle(::Type{Cash})        = IsLiquid()
-LiquidityStyle(::Type{Stock})       = IsLiquid()
+LiquidityStyle(x) = LiquidityStyle(typeof(x))  # value forwarder
+LiquidityStyle(::Type) = IsIlliquid()  # default
+LiquidityStyle(::Type{Cash}) = IsLiquid()
+LiquidityStyle(::Type{Stock}) = IsLiquid()
 # RealEstate keeps the default (IsIlliquid).
 
 # Trait-dispatched behavior.
-tradable(x) = tradable(LiquidityStyle(typeof(x)), x)
-tradable(::IsLiquid,   _) = true
+tradable(x) = tradable(LiquidityStyle(x), x)
+tradable(::IsLiquid, _) = true
 tradable(::IsIlliquid, _) = false
 
-quick_sell!(x) = quick_sell!(LiquidityStyle(typeof(x)), x)
-quick_sell!(::IsLiquid,   x) = "sold $(x) at market price"
+quick_sell!(x) = quick_sell!(LiquidityStyle(x), x)
+quick_sell!(::IsLiquid, x) = "sold $(x) at market price"
 quick_sell!(::IsIlliquid, x) = error("$(typeof(x)) cannot be quick-sold")
 ```
 
@@ -115,8 +126,9 @@ LiquidityStyle(::Type{CryptoToken}) = IsLiquid()
 
 ## Gotchas
 
-- **Forgetting the forwarding method.** `tradable(::IsLiquid, x) = true` alone does nothing until you also define `tradable(x) = tradable(LiquidityStyle(typeof(x)), x)`. Symptom: `MethodError: no method matching tradable(::Cash)`.
-- **Dispatching the trait function on instances.** `LiquidityStyle(::Cash)` works, but `LiquidityStyle(Cash)` (the type itself) does not, and forwarding code expects the latter. Prefer `LiquidityStyle(::Type{Cash})` and use `typeof(x)` at the call site.
+- **Forgetting the forwarding method.** `tradable(::IsLiquid, x) = true` alone does nothing until you also define `tradable(x) = tradable(LiquidityStyle(x), x)`. Symptom: `MethodError: no method matching tradable(::Cash)`.
+- **Defining the trait methods on instances instead of types.** `LiquidityStyle(::Cash) = IsLiquid()` works for value calls but breaks `LiquidityStyle(Cash)` and library code that queries the trait without an instance. Put the real methods on `Type{T}` and let the value forwarder `LiquidityStyle(x) = LiquidityStyle(typeof(x))` handle value calls. Add a value method only when the trait depends on runtime field contents.
+- **Missing the value forwarder.** Without `LiquidityStyle(x) = LiquidityStyle(typeof(x))`, `LiquidityStyle(my_cash)` errors and every caller has to write `typeof(x)` themselves.
 - **Missing the default fallback.** Without `LiquidityStyle(::Type) = IsIlliquid()`, every new type errors until a method is added.
 - **Using `::Type{Investment}` when you mean `::Type{<:Investment}`.** The former matches `Investment` itself only, not its subtypes. Use `<:` for "this type and all its subtypes".
 - **Trait values that are not singletons.** Adding fields to `IsLiquid` introduces runtime cost and defeats compile-time specialization. Keep trait types as empty structs.
