@@ -16,6 +16,15 @@
       "skills": [
         "./skills/documenter-vitepress"
       ]
+    },
+    {
+      "name": "julia-optimize",
+      "description": "Profile and optimize a Julia package for runtime, allocations, and type stability",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/julia-optimize"
+      ]
     }
   ]
 }
